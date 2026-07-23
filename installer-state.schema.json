@@ -1,0 +1,33 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://specs.centralcloud.fr/installer-state.schema.json",
+  "type":"object",
+  "additionalProperties":false,
+  "required":["schema_version","installer_version","step","completed_steps","created_files","backups","updated_at"],
+  "properties":{
+    "schema_version":{"const":1},
+    "installer_version":{"type":"string"},
+    "enrollment_id":{"type":"string","format":"uuid"},
+    "node_id":{"type":"string","format":"uuid"},
+    "node_name":{"type":"string"},
+    "node_fqdn":{"type":"string"},
+    "node_endpoint":{"type":"string","format":"uri"},
+    "panel_domain_suffix":{"type":"string"},
+    "agent_version":{"type":"string"},
+    "agent_protocol":{"type":"string"},
+    "agent_manifest_url":{"type":"string","format":"uri"},
+    "agent_token_sha256":{"type":"string","pattern":"^[0-9a-f]{64}$","description":"Transient non-reversible digest; removed after completion."},
+    "allowed_client_sans":{"type":"array","items":{"type":"string"}},
+    "allowed_source_cidrs":{"type":"array","items":{"type":"string"}},
+    "memory_bytes":{"type":"integer","minimum":1},
+    "disk_bytes":{"type":"integer","minimum":1},
+    "step":{"enum":["preflight","waiting_for_claim","packages","docker","postgresql","traefik","tls","agent","firewall","validation","complete"]},
+    "completed_steps":{"type":"array","uniqueItems":true,"items":{"type":"string"}},
+    "created_files":{"type":"array","uniqueItems":true,"items":{"type":"string"}},
+    "backups":{"type":"object","additionalProperties":{"type":"string"}},
+    "bootstrap_token":{"type":"string","description":"Transient; must be removed after completion or revocation."},
+    "certificate_request_key":{"type":"string","format":"uuid","deprecated":true,"description":"Legacy mTLS enrollment only."},
+    "completion_request_key":{"type":"string","format":"uuid","description":"Non-secret idempotency key retained until the finalization response is durably recorded."},
+    "updated_at":{"type":"string","format":"date-time"}
+  }
+}

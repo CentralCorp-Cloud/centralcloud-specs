@@ -1,0 +1,17 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://specs.centralcloud.fr/agent-release-manifest.schema.json",
+  "type":"object",
+  "additionalProperties":false,
+  "required":["schema_version","component","version","protocol_version","published_at","assets","compatibility"],
+  "properties":{
+    "schema_version":{"const":1},
+    "component":{"const":"centralcloud-agent"},
+    "version":{"type":"string","pattern":"^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$"},
+    "protocol_version":{"type":"string","minLength":1},
+    "published_at":{"type":"string","format":"date-time"},
+    "assets":{"type":"object","additionalProperties":false,"required":["linux-amd64"],"properties":{"linux-amd64":{"$ref":"#/$defs/asset"},"linux-arm64":{"$ref":"#/$defs/asset"}}},
+    "compatibility":{"type":"object","additionalProperties":false,"required":["minimum_dashboard_version","minimum_installer_version"],"properties":{"minimum_dashboard_version":{"type":"string"},"minimum_installer_version":{"type":"string"}}}
+  },
+  "$defs":{"asset":{"type":"object","additionalProperties":false,"required":["url","sha256"],"properties":{"url":{"type":"string","format":"uri","pattern":"^https://"},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}}}}
+}

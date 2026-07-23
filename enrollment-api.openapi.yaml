@@ -1,0 +1,403 @@
+openapi: 3.1.0
+info:
+  title: CentralCloud Node Enrollment API
+  version: 1.0.0
+  description: |
+    Normative device authorization and bootstrap protocol. All responses carry
+    X-Correlation-ID. Secrets are returned once and must never be logged.
+servers:
+  - url: https://cloud.vexato.fr
+paths:
+  /api/v1/node-enrollments/device:
+    post:
+      summary: Create an interactive device enrollment
+      operationId: createDeviceEnrollment
+      security: []
+      x-rate-limit: 5 requests per minute per source IP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DeviceMetadata'}
+            examples:
+              debian:
+                value:
+                  hostname: node-02
+                  os: debian
+                  os_version: "13"
+                  architecture: amd64
+                  memory_bytes: 16642998272
+                  disk_bytes: 213674622976
+                  installer_version: 1.0.0
+                  nonce: 01JABCDEFGHIJKLMNOPQRSTUV
+                  capabilities: [systemd, nftables]
+      responses:
+        "201":
+          description: Enrollment created; device_code is returned only here.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeviceAuthorization'}
+        "403": {$ref: '#/components/responses/EnrollmentDisabled'}
+        "422":
+          description: validation_failed or malformed completion report
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        "429": {$ref: '#/components/responses/RateLimited'}
+  /api/v1/node-enrollments/device/token:
+    post:
+      summary: Poll device authorization
+      operationId: pollDeviceEnrollment
+      security: []
+      x-idempotency: Polling consumes the device code only when approval is delivered.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [device_code]
+              properties:
+                device_code: {type: string, minLength: 43, maxLength: 128}
+      responses:
+        "200":
+          description: Approved; bootstrap_token is returned only once.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ApprovedEnrollment'}
+        "400":
+          description: Stable OAuth-style pending, denied or expired response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              examples:
+                pending: {value: {error: authorization_pending, message: Authorization is pending}}
+                denied: {value: {error: access_denied, message: Enrollment was denied}}
+                expired: {value: {error: expired_token, message: Device code expired}}
+        "429":
+          description: Polled before the current interval.
+          headers:
+            Retry-After: {schema: {type: integer, minimum: 1}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {error: slow_down, message: Polling interval increased}
+  /api/v1/node-enrollments/automatic:
+    post:
+      summary: Consume a pre-authorized one-time token
+      operationId: exchangeAutomaticEnrollment
+      security: [{preauthorizationBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DeviceMetadata'}
+      responses:
+        "200":
+          description: Token consumed and enrollment approved.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ApprovedEnrollment'}
+        "401": {$ref: '#/components/responses/InvalidToken'}
+        "409":
+          description: Token already consumed or revoked.
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        "410":
+          description: Token expired.
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+  /api/v1/node-enrollments/{enrollment}/progress:
+    post:
+      summary: Report monotonic installation progress
+      operationId: reportEnrollmentProgress
+      security: [{bootstrapBearer: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Enrollment'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Progress'}
+      responses:
+        "202": {description: Progress accepted}
+        "401": {$ref: '#/components/responses/InvalidToken'}
+        "409":
+          description: progress_out_of_order or idempotency_conflict
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        "422": {$ref: '#/components/responses/ValidationError'}
+  /api/v1/node-enrollments/{enrollment}/certificate:
+    post:
+      summary: Legacy mTLS only - validate and sign the node CSR
+      deprecated: true
+      operationId: issueNodeCertificate
+      security: [{bootstrapBearer: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Enrollment'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [csr]
+              properties:
+                csr: {type: string, maxLength: 65536, description: PEM PKCS#10 CSR}
+      responses:
+        "200":
+          description: Public certificate material.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [certificate, chain, client_ca, allowed_client_sans, allowed_source_cidrs]
+                properties:
+                  certificate: {type: string}
+                  chain: {type: string}
+                  client_ca: {type: string}
+                  allowed_client_sans: {type: array, items: {type: string}}
+                  allowed_source_cidrs: {type: array, items: {type: string, format: cidr}}
+                  expires_at: {type: string, format: date-time}
+        "401": {$ref: '#/components/responses/InvalidToken'}
+        "409":
+          description: certificate_already_issued or idempotency_conflict
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        "410":
+          description: certificate_not_required for a Bearer enrollment
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        "422": {$ref: '#/components/responses/ValidationError'}
+  /api/v1/node-enrollments/{enrollment}/complete:
+    post:
+      summary: Submit validation and request final Dashboard verification
+      operationId: completeNodeEnrollment
+      security: [{bootstrapBearer: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Enrollment'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Completion'}
+      responses:
+        "200":
+          description: Idempotent final state.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, node_id]
+                properties:
+                  status: {enum: [validating, ready]}
+                  node_id: {type: string, format: uuid}
+                  dashboard_url: {type: string, format: uri}
+        "401": {$ref: '#/components/responses/InvalidToken'}
+        "409":
+          description: incompatible_component or idempotency_conflict
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        "422": {$ref: '#/components/responses/ValidationError'}
+  /admin/nodes/claim:
+    get:
+      summary: Display the authenticated administrator claim form
+      security: [{adminSession: []}]
+      responses:
+        "200": {description: Claim form}
+        "302": {description: Authentication, email verification or 2FA required}
+    post:
+      summary: Claim a user code and display detected metadata
+      security: [{adminSession: []}]
+      x-rate-limit: 5 attempts per 10 minutes by IP, administrator and normalized code
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: {type: string, pattern: '^[A-HJ-NP-Z2-9]{4}-?[A-HJ-NP-Z2-9]{4}$'}
+      responses:
+        "302": {description: Redirect to enrollment review or back with sanitized error}
+        "403": {description: Infrastructure permission or 2FA missing}
+        "429": {$ref: '#/components/responses/RateLimited'}
+  /admin/node-enrollments/{enrollment}/approve:
+    post:
+      summary: Approve an enrollment and reserve one provisioning Node
+      security: [{adminSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Enrollment'}
+      responses:
+        "302": {description: Approved; redirects to progress page}
+        "403": {description: Infrastructure permission, 2FA or password confirmation missing}
+        "409": {description: Enrollment state changed or Node already reserved}
+        "410": {description: Enrollment expired}
+  /admin/node-enrollments/{enrollment}/deny:
+    post:
+      summary: Deny an enrollment
+      security: [{adminSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Enrollment'}
+      responses:
+        "302": {description: Enrollment denied}
+        "403": {description: Administrator authorization missing}
+  /admin/node-enrollments/{enrollment}/revoke:
+    post:
+      summary: Revoke enrollment bootstrap access and disable scheduling
+      security: [{adminSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Enrollment'}
+      responses:
+        "302": {description: Enrollment revoked idempotently}
+        "403": {description: Administrator authorization missing}
+components:
+  securitySchemes:
+    bootstrapBearer: {type: http, scheme: bearer, bearerFormat: opaque}
+    preauthorizationBearer: {type: http, scheme: bearer, bearerFormat: opaque}
+    adminSession: {type: apiKey, in: cookie, name: centralcloud_session}
+  parameters:
+    Enrollment:
+      name: enrollment
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: {type: string, format: uuid}
+  responses:
+    EnrollmentDisabled:
+      description: Enrollment is disabled
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    InvalidToken:
+      description: Missing, invalid, expired or revoked token
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    RateLimited:
+      description: Rate limited
+      headers:
+        Retry-After: {schema: {type: integer}}
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    ValidationError:
+      description: Invalid request
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+  schemas:
+    DeviceMetadata:
+      type: object
+      additionalProperties: false
+      required: [hostname, os, os_version, architecture, memory_bytes, disk_bytes, installer_version, nonce]
+      properties:
+        hostname: {type: string, minLength: 1, maxLength: 255}
+        os: {enum: [debian, ubuntu]}
+        os_version: {type: string, maxLength: 32}
+        architecture: {enum: [amd64, arm64]}
+        memory_bytes: {type: integer, minimum: 0}
+        disk_bytes: {type: integer, minimum: 0}
+        installer_version: {type: string, pattern: '^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$'}
+        nonce: {type: string, minLength: 16, maxLength: 128}
+        requested_channel: {enum: [stable, beta], description: Installer preference; the administrator remains authoritative.}
+        capabilities: {type: array, maxItems: 32, uniqueItems: true, items: {type: string, maxLength: 64}}
+        ip_addresses: {type: array, maxItems: 32, items: {type: string}}
+    DeviceAuthorization:
+      type: object
+      required: [enrollment_id, device_code, user_code, verification_uri, verification_uri_complete, expires_in, interval, correlation_id]
+      properties:
+        enrollment_id: {type: string, format: uuid}
+        device_code: {type: string}
+        user_code: {type: string, pattern: '^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$'}
+        verification_uri: {type: string, format: uri}
+        verification_uri_complete: {type: string, format: uri}
+        expires_in: {type: integer, const: 600}
+        interval: {type: integer, minimum: 5}
+        correlation_id: {type: string}
+    ApprovedEnrollment:
+      type: object
+      required: [status, enrollment_id, bootstrap_token, bootstrap_expires_in, node, agent, security]
+      properties:
+        status: {const: approved}
+        enrollment_id: {type: string, format: uuid}
+        bootstrap_token: {type: string}
+        bootstrap_expires_in: {type: integer, minimum: 60}
+        node:
+          type: object
+          required: [id, name, fqdn, endpoint]
+          properties:
+            id: {type: string, format: uuid}
+            name: {type: string}
+            fqdn: {type: string, format: hostname}
+            endpoint: {type: string, format: uri}
+            environment: {type: string}
+            region: {type: string}
+            panel_domain_suffix: {type: string, format: hostname}
+        agent:
+          type: object
+          required: [version, channel, protocol_version, manifest_url, authentication]
+          properties:
+            version: {type: string}
+            channel: {enum: [stable, beta]}
+            protocol_version: {type: string}
+            manifest_url: {type: string, format: uri}
+            authentication:
+              type: object
+              description: Returned exactly once with the approved enrollment response.
+              required: [mode, token]
+              properties:
+                mode: {const: bearer}
+                token: {type: string, minLength: 43, writeOnly: true}
+        security:
+          type: object
+          deprecated: true
+          description: Empty for new Bearer enrollments; retained for legacy mTLS installers.
+          properties:
+            allowed_client_sans: {type: array, items: {type: string}}
+            allowed_source_cidrs: {type: array, items: {type: string}}
+    Progress:
+      type: object
+      additionalProperties: false
+      required: [step, percentage, message]
+      properties:
+        step: {enum: [preflight, waiting_for_claim, packages, docker, postgresql, traefik, tls, agent, firewall, validation, complete]}
+        percentage: {type: integer, minimum: 0, maximum: 100}
+        message: {type: string, maxLength: 500}
+        error_code: {type: [string, 'null'], maxLength: 64}
+        error_message: {type: [string, 'null'], maxLength: 1000}
+    Completion:
+      type: object
+      additionalProperties: false
+      required: [agent_identity, agent_version, protocol_version, services, healthcheck, resources, validations]
+      properties:
+        agent_identity: {type: string, format: uuid}
+        agent_version: {type: string}
+        protocol_version: {type: string}
+        services:
+          type: object
+          required: [docker, postgresql, traefik, agent]
+          additionalProperties: {enum: [ok, error]}
+          properties:
+            docker: {enum: [ok, error]}
+            postgresql: {enum: [ok, error]}
+            traefik: {enum: [ok, error]}
+            agent: {enum: [ok, error]}
+        healthcheck: {enum: [ok, error]}
+        resources:
+          type: object
+          required: [memory_bytes, disk_bytes]
+          properties:
+            memory_bytes: {type: integer, minimum: 1}
+            disk_bytes: {type: integer, minimum: 1}
+        validations:
+          type: array
+          minItems: 1
+          maxItems: 128
+          items:
+            type: object
+            required: [name, status]
+            properties:
+              name: {type: string, maxLength: 64}
+              status: {enum: [ok, error]}
+    Error:
+      type: object
+      required: [error, message]
+      properties:
+        error: {type: string}
+        message: {type: string}
+        correlation_id: {type: string}
