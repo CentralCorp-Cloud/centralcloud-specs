@@ -2,7 +2,10 @@
 
 - Official image: `ghcr.io/centralcorp-cloud/centralpanel-cloud`, selected by
   immutable digest; linux/amd64 and linux/arm64.
-- Runs as `10001:10001`, exposes HTTP 8080, and declares a `/up` healthcheck.
+- The image defaults to `10001:10001`; a managed node overrides this with the
+  numeric non-root UID/GID of its Agent service so panels, protected secrets
+  and backup helpers share the bind-mount ownership. It exposes HTTP 8080 and
+  declares a `/up` healthcheck.
 - Root filesystem is read-only; capabilities are dropped and
   `no-new-privileges` is enabled.
 - The only persistent mount is `/app/storage`. `/tmp` and `/run` are tmpfs.
@@ -10,6 +13,9 @@
   `PGPASSWORD_FILE`/`DB_PASSWORD_FILE`.
 - Managed values include `APP_ENV`, `APP_URL`, `CENTRALPANEL_MODE`,
   `CLOUD_PROJECT_ID` and `PANEL_MANAGED`. Secrets are mounted as files.
+- With `PANEL_MANAGED=true`, Traefik supplies trusted `X-Forwarded-*` headers;
+  Laravel generates pages, forms and asset URLs with the forwarded HTTPS
+  scheme.
 - Installation: `php artisan auto:install
   --bootstrap-file=/run/secrets/panel_bootstrap.json --no-interaction`.
 - Upgrade: replace the digest, run `php artisan migrate --force

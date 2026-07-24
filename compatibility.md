@@ -10,3 +10,9 @@ before changing the host. The Agent reports its protocol version during
 readiness. Any mismatch stops finalization with `incompatible_component`.
 
 `stable` and `beta` are catalogue selectors, not floating source branches.
+
+The corrected managed-runtime bundle introduced in July 2026 is Installer
+`1.0.9`, Agent `1.3.2` and CentralPanel `1.1.13` (or newer compatible
+versions). This bundle is required to combine dynamic service UID/GID,
+PostgreSQL firewall ordering, systemd runtime-directory creation, redacted
+container diagnostics and HTTPS URL generation behind Traefik.
