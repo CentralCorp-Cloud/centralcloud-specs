@@ -16,3 +16,7 @@ The corrected managed-runtime bundle introduced in July 2026 is Installer
 versions). This bundle is required to combine dynamic service UID/GID,
 PostgreSQL firewall ordering, systemd runtime-directory creation, redacted
 container diagnostics and HTTPS URL generation behind Traefik.
+
+Per-plan storage quotas require Agent `1.3.5` and CentralPanel `1.1.14` or
+newer. The Dashboard schedules quota-aware deployments only on nodes
+advertising `storage_quota_v1`.

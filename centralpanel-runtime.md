@@ -12,7 +12,11 @@
 - PostgreSQL uses `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER` and
   `PGPASSWORD_FILE`/`DB_PASSWORD_FILE`.
 - Managed values include `APP_ENV`, `APP_URL`, `CENTRALPANEL_MODE`,
-  `CLOUD_PROJECT_ID` and `PANEL_MANAGED`. Secrets are mounted as files.
+  `CLOUD_PROJECT_ID`, `PANEL_MANAGED`, `CENTRALCLOUD_STORAGE_ROOT=/app/storage`
+  and `CENTRALCLOUD_STORAGE_QUOTA_BYTES`. Secrets are mounted as files.
+- The storage quota covers all of `/app/storage`. CentralPanel displays usage
+  and blocks client additions that would exceed it. Technical Laravel writes
+  remain available so the application can operate even at the limit.
 - With `PANEL_MANAGED=true`, Traefik supplies trusted `X-Forwarded-*` headers;
   Laravel generates pages, forms and asset URLs with the forwarded HTTPS
   scheme.
